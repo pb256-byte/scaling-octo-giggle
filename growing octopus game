@@ -1,0 +1,238 @@
+# Scaling Octo Giggle
+# A simple game where you control a growing octopus.
+# Move the mouse to control the octopus.
+# Eat fish that are smaller than you to grow (scale up!).
+# Avoid fish that are larger than you, or it's game over.
+
+import pygame
+import random
+import math
+
+# --- Constants ---
+SCREEN_WIDTH = 800
+SCREEN_HEIGHT = 600
+FPS = 60
+
+# Colors
+WHITE = (255, 255, 255)
+BLACK = (0, 0, 0)
+OCEAN_BLUE = (30, 144, 255)
+OCTO_COLOR = (255, 105, 180)  # Pink
+FISH_COLORS = [(255, 165, 0), (255, 255, 0), (0, 255, 255)] # Orange, Yellow, Cyan
+
+# --- Game Classes ---
+
+class Octo:
+    """
+    The player's character: a scaling, giggling octopus.
+    """
+    def __init__(self):
+        self.x = SCREEN_WIDTH // 2
+        self.y = SCREEN_HEIGHT // 2
+        self.radius = 20  # Start fairly small
+        self.color = OCTO_COLOR
+        self.giggle_timer = 0 # To show "Giggle!" text briefly
+
+    def update(self):
+        """
+        Update octopus position based on the mouse and handle the giggle timer.
+        """
+        # Follow the mouse
+        self.x, self.y = pygame.mouse.get_pos()
+
+        # Decrease the giggle timer
+        if self.giggle_timer > 0:
+            self.giggle_timer -= 1
+
+    def draw(self, screen):
+        """
+        Draw the octopus on the screen, including its tentacles.
+        """
+        # Body
+        pygame.draw.circle(screen, self.color, (self.x, self.y), self.radius)
+
+        # Tentacles
+        for i in range(8):
+            angle = i * (math.pi / 4) + (pygame.time.get_ticks() / 500.0) # Wiggle animation
+            end_x = self.x + int(math.cos(angle) * (self.radius * 1.5))
+            end_y = self.y + int(math.sin(angle) * (self.radius * 1.5))
+            pygame.draw.line(screen, self.color, (self.x, self.y), (end_x, end_y), 4)
+            
+        # Draw "Giggle!" text if the timer is active
+        if self.giggle_timer > 0:
+            font = pygame.font.Font(None, 36)
+            text = font.render("Giggle!", True, WHITE)
+            text_rect = text.get_rect(center=(self.x, self.y - self.radius - 20))
+            screen.blit(text, text_rect)
+
+    def grow(self):
+        """
+        Increase the octopus's radius and trigger the giggle.
+        """
+        self.radius += 1 # Scale up
+        self.giggle_timer = 30 # Set timer for 0.5 seconds (30 frames)
+
+class Fish:
+    """
+    The fish that swim across the screen. They can be food or a hazard.
+    """
+    def __init__(self, player_radius):
+        self.radius = self.get_random_size(player_radius)
+        self.color = random.choice(FISH_COLORS)
+        
+        # Spawn off-screen from left or right
+        if random.choice([True, False]):
+            self.x = -self.radius
+            self.speed = random.randint(2, 5)
+        else:
+            self.x = SCREEN_WIDTH + self.radius
+            self.speed = -random.randint(2, 5)
+            
+        self.y = random.randint(self.radius, SCREEN_HEIGHT - self.radius)
+
+    def get_random_size(self, player_radius):
+        """
+        Generate a fish size that is challenging but fair.
+        50% chance to be smaller (food), 50% chance to be larger (danger).
+        """
+        if random.choice([True, False]):
+            # Smaller fish (food)
+            return random.randint(max(5, player_radius - 15), max(6, player_radius - 1))
+        else:
+            # Larger fish (danger)
+            return random.randint(player_radius, player_radius + 20)
+
+    def update(self):
+        """
+        Move the fish across the screen.
+        """
+        self.x += self.speed
+
+    def draw(self, screen):
+        """
+        Draw the fish as a simple ellipse with a tail.
+        """
+        # Body
+        body_rect = pygame.Rect(self.x - self.radius, self.y - self.radius / 2, self.radius * 2, self.radius)
+        pygame.draw.ellipse(screen, self.color, body_rect)
+        
+        # Tail (a triangle)
+        tail_direction = -1 if self.speed > 0 else 1
+        tail_points = [
+            (self.x + self.radius * tail_direction, self.y),
+            (self.x + self.radius * 1.5 * tail_direction, self.y - self.radius / 2),
+            (self.x + self.radius * 1.5 * tail_direction, self.y + self.radius / 2)
+        ]
+        pygame.draw.polygon(screen, self.color, tail_points)
+
+    def is_off_screen(self):
+        """
+        Check if the fish has moved completely off the screen.
+        """
+        return (self.speed > 0 and self.x > SCREEN_WIDTH + self.radius) or \
+               (self.speed < 0 and self.x < -self.radius)
+
+# --- Main Game Functions ---
+
+def main():
+    """
+    The main game loop and setup.
+    """
+    pygame.init()
+    screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
+    pygame.display.set_caption("Scaling Octo Giggle")
+    clock = pygame.time.Clock()
+    pygame.mouse.set_visible(False) # Hide mouse cursor
+
+    # Game variables
+    game_over = False
+    score = 0
+    
+    # Create game objects
+    player = Octo()
+    fish_list = []
+    
+    def spawn_fish():
+        # Add a new fish to the list
+        if len(fish_list) < 10: # Limit the number of fish on screen
+            fish_list.append(Fish(player.radius))
+
+    # Timer for spawning fish
+    SPAWN_FISH_EVENT = pygame.USEREVENT + 1
+    pygame.time.set_timer(SPAWN_FISH_EVENT, 1000) # Spawn a fish every second
+
+    # --- Game Loop ---
+    running = True
+    while running:
+        # Event Handling
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            if event.type == SPAWN_FISH_EVENT and not game_over:
+                spawn_fish()
+
+        if not game_over:
+            # --- Update ---
+            player.update()
+            
+            for fish in fish_list[:]: # Iterate over a copy
+                fish.update()
+                if fish.is_off_screen():
+                    fish_list.remove(fish)
+
+            # --- Collision Detection ---
+            for fish in fish_list[:]:
+                distance = math.hypot(player.x - fish.x, player.y - fish.y)
+                if distance < player.radius + fish.radius:
+                    if player.radius > fish.radius:
+                        # Player eats the fish
+                        player.grow()
+                        score += 1
+                        fish_list.remove(fish)
+                    else:
+                        # Fish is bigger, game over
+                        game_over = True
+
+        # --- Drawing ---
+        screen.fill(OCEAN_BLUE)
+        
+        # Draw all fish
+        for fish in fish_list:
+            fish.draw(screen)
+            
+        # Draw player
+        player.draw(screen)
+
+        # Draw score
+        font = pygame.font.Font(None, 48)
+        score_text = font.render(f"Score: {score}", True, WHITE)
+        screen.blit(score_text, (10, 10))
+
+        if game_over:
+            # Show "Game Over" screen
+            font_large = pygame.font.Font(None, 90)
+            game_over_text = font_large.render("GAME OVER", True, WHITE)
+            text_rect = game_over_text.get_rect(center=(SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2))
+            screen.blit(game_over_text, text_rect)
+            
+            font_small = pygame.font.Font(None, 40)
+            restart_text = font_small.render("Press any key to restart", True, WHITE)
+            restart_rect = restart_text.get_rect(center=(SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 + 60))
+            screen.blit(restart_text, restart_rect)
+            
+            # Check for restart
+            keys = pygame.key.get_pressed()
+            if any(keys):
+                main() # Restart the game by calling main() again
+                return # Exit the current game loop
+
+        # Update the display
+        pygame.display.flip()
+
+        # Cap the frame rate
+        clock.tick(FPS)
+
+    pygame.quit()
+
+if __name__ == "__main__":
+    main()
